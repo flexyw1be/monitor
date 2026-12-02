@@ -1,40 +1,15 @@
+.App:has(.unfreeze-standings) > main,
 .page.unfreeze {
-  min-height: 100vh;
   display: flex;
-  flex-direction: column;
-  background: #1333e0;
-  color: #ffffff;
-  position: relative;
-  padding: 4rem;
-  box-sizing: border-box;
 }
 
-.unfreeze-original-btn {
-  top: 2rem;
-  left: 2rem;
-  padding: 12px 28px;
-  background: #ffffff;
-  color: #1333e0;
-  border: none;
-  border-radius: 8px;
-  font-size: 16px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: opacity 0.2s;
-  width: fit-content;
-  margin-bottom: 2rem;
+.page.unfreeze,
+.unfreeze-standings {
+  flex: 1;
+  min-width: 0;
 }
 
-.unfreeze-original-btn:hover {
-  opacity: 0.9;
-}
-
-.hash-display {
-  font-family: 'Menlo', monospace;
-  font-size: 3rem;
-  color: #ffffff;
-  margin: 0;
-  word-break: break-all;
-  max-width: 80%;
-  line-height: 1.2;
+.unfreeze-standings {
+  width: 100%;
+  border: 0;
 }

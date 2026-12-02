@@ -18,7 +18,8 @@ def cache_response(data: Any) -> dict[str, Any]:
 async def get_pulse_submissions(
     codeforces_fetcher: CodeforcesFetcher = Depends(get_codeforces_fetcher),
 ):
-    return cache_response(await codeforces_fetcher.get_cached_submissions())
+    submissions = await codeforces_fetcher.get_cached_submissions()
+    return cache_response(submissions[:1000] if submissions else submissions)
 
 
 @router.get("/standings")

@@ -1,7 +1,8 @@
 import './PulsePage.css'
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 import dayjs from 'dayjs'
-import { getPulseSubmissionsUrl, getPulseStandingsUrl, getPulseStatisticsUrl } from '../config'
+import { getPulseSubmissionsUrl, getPulseStandingsUrl } from '../config'
+import useContestStatistics from '../hooks/useContestStatistics'
 
 const formatTarget = (value) => {
   if (!value) return null;
@@ -189,7 +190,9 @@ function SubmissionCard({ submission }) {
             {submission.verdict}
           </span>
           <span className="pulsepage__submission-time">{formatTime(submission.relativeTimeSeconds)}</span>
-          <span className="pulsepage__submission-tests">{submission.passedTestCount} тестов</span>
+          {submission.passedTestCount != null && (
+            <span className="pulsepage__submission-tests">{submission.passedTestCount} тестов</span>
+          )}
           <span className="pulsepage__submission-lang">{submission.programmingLanguage}</span>
         </div>
       </div>
@@ -365,9 +368,8 @@ function PulsePage({ staffData }) {
   const [isStandingsLoading, setStandingsLoading] = useState(true);
   const [standingsError, setStandingsError] = useState(null);
   const knownIdsRef = useRef(new Set());
-  const [problemsSolved, setProblemsSolved] = useState(0);
-  const [submissionsMade, setSubmissionsMade] = useState(0);
-  const [statistics, setStatistics] = useState(null);
+  const { stats } = useContestStatistics(1000);
+  const verdicts = stats?.verdicts;
 
 
   useEffect(() => {
@@ -457,52 +459,6 @@ function PulsePage({ staffData }) {
     };
   }, []);
 
-  useEffect(() => {
-    let isMounted = true;
-
-    const fetchStatistics = async () => {
-        try {
-            const response = await fetch(getPulseStatisticsUrl());
-            if (!response.ok) throw new Error('Разработчик дурак');
-
-            const payload = await response.json();
-
-            const container =
-                payload?.data ??
-                payload?.result ??
-                payload;
-
-            const problemsSolved = container?.problemsSolved ?? 0;
-            const submissionsMade = container?.submissionsMade ?? 0;
-
-            if (!isMounted) return;
-
-            setProblemsSolved(problemsSolved);
-            setSubmissionsMade(submissionsMade);
-            setStatistics(container);
-            setStatisticsError(null);
-            setStatisticsLoading(false);
-
-        } catch (err) {
-            if (!isMounted) return;
-
-            //setProblemsSolved(0);
-            //setSubmissionsMade(0);
-            setStatisticsLoading(false);
-            setStatisticsError('Разработчик дурак');
-        }
-    };
-
-    fetchStatistics();
-    const timer = setInterval(fetchStatistics, 1000);
-
-    return () => {
-        isMounted = false;
-        clearInterval(timer);
-    };
-  }, []);
-
-  
   return (
     <div className="page pulsepage">
       <div className="pulsepage__grid">
@@ -512,22 +468,26 @@ function PulsePage({ staffData }) {
         <div className="pulsepage__block pulsepage__block--top-right">
           <div className="pulsepage__header-tag">
             <span>ХакИТ</span>
-            <span className="pulsepage__header-date">05.12.2026</span>
+            {stats?.contestStartTimeSeconds != null && (
+              <span className="pulsepage__header-date">
+                {dayjs.unix(stats.contestStartTimeSeconds).format('DD.MM.YYYY')}
+              </span>
+            )}
           </div>
           <div className="pulsepage__stats">
             <div className="pulsepage__stats-item">
               <span className="pulsepage__stats-label">Решено</span>
-              <span className="pulsepage__stats-value">{problemsSolved}</span>
+              <span className="pulsepage__stats-value">{stats?.problemsSolved ?? '—'}</span>
             </div>
             <div className="pulsepage__stats-item">
               <span className="pulsepage__stats-label">Попыток</span>
-              <span className="pulsepage__stats-value">{submissionsMade}</span>
+              <span className="pulsepage__stats-value">{stats?.totalSubmissions ?? '—'}</span>
             </div>
-            {statistics?.verdicts?.acceptedPercentage != null && (
+            {(verdicts?.accepted > 0 || verdicts?.rejected > 0) && (
               <div className="pulsepage__stats-item">
                 <span className="pulsepage__stats-label">Accepted</span>
                 <span className="pulsepage__stats-value pulsepage__stats-value--ac">
-                  {statistics.verdicts.acceptedPercentage}%
+                  {verdicts.acceptedPercentage}%
                 </span>
               </div>
             )}

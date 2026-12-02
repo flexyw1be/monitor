@@ -5,12 +5,31 @@ PROBLEM_TAG = '@p'
 TEAM_TAG = '@t'
 SUBMISSION_TAG = '@s'
 REAL_TEAM_NAME = '@RTN'
+LEGACY_FREEZE_MINUTES = 90
 
 
-def parse_codeforces_log_into_saris(data: str) -> SarisLog:
+def parse_unfreeze_log(data: str, freeze_minutes: int | None = None) -> SarisLog:
+    # Some Codeforces exports include a Ctrl-Z marker before the first record.
+    data = data.strip(' \t\r\n\ufeff\x1a')
+    if not data:
+        raise ValueError('Вставьте лог разморозки')
+    if data.startswith('@') and freeze_minutes is None:
+        raise ValueError('Укажите минуту заморозки для лога Codeforces')
+
+    try:
+        if data.startswith('@') and freeze_minutes is not None:
+            return parse_codeforces_log_into_saris(data, freeze_minutes)
+        return SarisLog.model_validate_json(data)
+    except (KeyError, ValueError) as exc:
+        raise ValueError('Не удалось прочитать лог S4RiS или экспорт Codeforces') from exc
+
+
+def parse_codeforces_log_into_saris(
+    data: str, freeze_minutes: int = LEGACY_FREEZE_MINUTES
+) -> SarisLog:
     params = {
         'contestName': '',
-        'freezeTimeMinutesFromStart': 90,
+        'freezeTimeMinutesFromStart': freeze_minutes,
         'problemLetters': [],
         'contestants': [],
         'runs': [],
@@ -51,10 +70,9 @@ def parse_codeforces_log_into_saris(data: str) -> SarisLog:
             params['runs'].append(run)
         elif type_ == TEAM_TAG:
             team_id, *_, team_name = other.split(",")
-            team_name = "".join(team_name.split("=")[1:])
+            handle = team_name.partition('=')[2] or team_name
             real_team_name = (
-                team_name if team_name not in team_by_real_name
-                else team_by_real_name[team_name]
+                team_by_real_name.get(team_name) or team_by_real_name.get(handle, handle)
             )
             contestants_by_ids[team_id] = real_team_name
             params['contestants'].append(real_team_name)

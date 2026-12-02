@@ -1,6 +1,7 @@
 from typing import Any
 
-from backend.codeforces.sendler import CodeforcesFetcher
+from backend.api.routers.pulse import get_pulse_statistics
+from backend.codeforces.sendler import CodeforcesClient, CodeforcesFetcher
 from backend.interfaces.kv_storage import KVStorage
 
 
@@ -45,6 +46,7 @@ class FakeCodeforcesClient:
 async def test_refresh_caches_data_and_statistics() -> None:
     fetcher = CodeforcesFetcher(MemoryStorage(), FakeCodeforcesClient())
 
+    assert await get_pulse_statistics(fetcher) == {"status": "warming_up", "data": None}
     await fetcher.refresh_all(42)
 
     assert await fetcher.get_cached_submissions() == [{"id": 1, "teamHandle": "team"}]
@@ -58,6 +60,7 @@ async def test_refresh_caches_data_and_statistics() -> None:
     assert stats["verdicts"]["acceptedPercentage"] == 25.0
     assert stats["verdicts"]["rejectedPercentage"] == 75.0
     assert len(stats["problems"]) == 2
+    assert await get_pulse_statistics(fetcher) == {"status": "ok", "data": stats}
 
 
 async def test_refresh_skips_an_unconfigured_contest() -> None:
@@ -67,3 +70,21 @@ async def test_refresh_skips_an_unconfigured_contest() -> None:
     await fetcher.refresh_all(0)
 
     assert storage.values == {}
+
+
+async def test_submissions_request_includes_earliest_entries_by_default(monkeypatch) -> None:
+    client = CodeforcesClient()
+    requests = []
+
+    async def request(method, params):
+        requests.append((method, params))
+        return {"status": "OK", "result": []}
+
+    monkeypatch.setattr(client, "_request", request)
+
+    assert await client.get_submissions(42) == []
+    assert await client.get_submissions(42, count=10) == []
+    assert requests == [
+        ("contest.status", {"contestId": 42}),
+        ("contest.status", {"contestId": 42, "from": 1, "count": 10}),
+    ]

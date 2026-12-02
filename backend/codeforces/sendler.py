@@ -30,10 +30,13 @@ class CodeforcesClient:
     def __init__(self, app_settings: Settings = settings) -> None:
         self._settings = app_settings
 
-    async def get_submissions(self, contest_id: int, count: int = 1000) -> list[dict[str, Any]] | None:
-        payload = await self._request(
-            "contest.status", {"contestId": contest_id, "from": 1, "count": count}
-        )
+    async def get_submissions(
+        self, contest_id: int, count: int | None = None
+    ) -> list[dict[str, Any]] | None:
+        params = {"contestId": contest_id}
+        if count is not None:
+            params.update({"from": 1, "count": count})
+        payload = await self._request("contest.status", params)
         return parse_submissions(payload) if payload else None
 
     async def get_standings(self, contest_id: int, count: int = 500) -> dict[str, Any] | None:

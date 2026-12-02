@@ -13,6 +13,13 @@ def test_empty_metrics() -> None:
     assert stats["languages"] == {}
     assert stats["problems"] == []
     assert stats["totalTeams"] == 0
+    assert stats["totalParticipants"] is None
+    assert stats["contestDurationSeconds"] is None
+    assert stats["firstAccepted"] is None
+    assert stats["maxFailedTest"] is None
+    assert stats["mostPopularProblem"] is None
+    assert stats["highestAcceptanceProblem"] is None
+    assert stats["topLanguage"] is None
 
 
 def test_standings_metrics() -> None:
@@ -136,3 +143,66 @@ def test_combined_standings_and_submissions() -> None:
     assert stats["languages"]["Python"]["count"] == 1
     assert stats["languages"]["Python"]["percentage"] == 100.0
     assert stats["problems"][0]["solveRate"] == 100.0
+
+
+def test_contest_highlights_use_standings_and_submissions() -> None:
+    standings = {
+        "result": {
+            "contest": {"durationSeconds": 16_200, "startTimeSeconds": 1_800_000_000},
+            "problems": [{"index": "A"}, {"index": "B"}, {"index": "C"}],
+            "rows": [
+                {
+                    "party": {"members": [{"handle": "one"}, {"handle": "two"}]},
+                    "problemResults": [{"points": 1}, {"points": 1}, {"points": 0}],
+                },
+                {
+                    "party": {"members": [{"handle": "ONE"}, {"handle": "three"}]},
+                    "problemResults": [{"points": 0}, {"points": 0}, {"points": 0}],
+                },
+            ],
+        }
+    }
+    submissions = [
+        {"id": 7, "problemIndex": "C", "verdict": "SUBMITTED", "passedTestCount": 90},
+        {"id": 6, "problemIndex": "B", "verdict": "TESTING", "passedTestCount": 100},
+        {"id": 5, "problemIndex": "A", "verdict": "COMPILATION_ERROR", "passedTestCount": 0},
+        {"id": 4, "problemIndex": "A", "verdict": "WRONG_ANSWER", "passedTestCount": 48},
+        {"id": 3, "problemIndex": "A", "verdict": "WRONG_ANSWER", "passedTestCount": 0},
+        {
+            "id": 2, "problemIndex": "A", "verdict": "OK", "relativeTimeSeconds": 30,
+            "teamName": "Вторая команда", "programmingLanguage": "Python", "passedTestCount": 80,
+        },
+        {
+            "id": 1, "problemIndex": "B", "verdict": "OK", "relativeTimeSeconds": 30,
+            "teamName": "Первая команда", "programmingLanguage": "Python", "passedTestCount": 50,
+        },
+    ]
+
+    stats = calculate_contest_metrics(standings, submissions)
+
+    assert stats["totalParticipants"] == 3
+    assert stats["totalTeams"] == 2
+    assert stats["contestDurationSeconds"] == 16_200
+    assert stats["contestStartTimeSeconds"] == 1_800_000_000
+    assert stats["firstAccepted"] == {"problemIndex": "B", "teamName": "Первая команда"}
+    assert stats["maxFailedTest"] == 49
+    assert stats["mostPopularProblem"]["index"] == "A"
+    assert stats["mostPopularProblem"]["totalSubmissions"] == 4
+    assert stats["mostPopularProblem"]["solveRate"] == 50.0
+    assert stats["highestAcceptanceProblem"]["index"] == "B"
+    assert stats["highestAcceptanceProblem"]["submissionAcceptRate"] == 100.0
+    assert stats["verdicts"]["acceptedPercentage"] == 40.0
+    assert stats["topLanguage"] == {"name": "Python", "count": 2, "percentage": 100.0}
+
+
+def test_pending_submissions_have_no_acceptance_leader_or_failed_test() -> None:
+    stats = calculate_contest_metrics(
+        {"result": {"rows": [], "problems": [{"index": "A"}, {"index": "B"}]}},
+        [{"id": 1, "problemIndex": "B", "verdict": "TESTING", "passedTestCount": 0}],
+    )
+
+    assert stats["totalParticipants"] == 0
+    assert stats["mostPopularProblem"]["index"] == "B"
+    assert stats["highestAcceptanceProblem"] is None
+    assert stats["maxFailedTest"] is None
+    assert stats["firstAccepted"] is None

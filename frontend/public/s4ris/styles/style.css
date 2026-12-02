@@ -202,19 +202,27 @@ width: 116px;
    font-weight:bold;
    position:fixed; 
    z-index:100;
-   padding-top:10px;
+   top:0;
+   left:0;
+   right:0;
+   padding:10px 20px;
    text-align:center;
-   font-size:3em;
+   font-size:clamp(1.25rem, 3vw, 2.5rem);
+   line-height:1.2;
    color:#CC6600;
-   height:50px;
    background-color:#FFFFFF;
-   margin:auto;
-   width:1000px;
-   margin-left:-500px;
-   left:50%;
+   margin:0;
+   overflow:hidden;
+   text-overflow:ellipsis;
+   white-space:nowrap;
    font-family: "Telex", sans-serif;
    text-rendering: optimizeLegibility;
    
+}
+
+#unfreeze-status {
+   padding:2rem;
+   text-align:center;
 }
 
 #standings-state{

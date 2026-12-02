@@ -1,243 +1,199 @@
-import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import './MetricsPage.css';
-import { getPulseStatisticsUrl } from '../config';
+import useContestStatistics from '../hooks/useContestStatistics';
 
-const SLIDE_INTERVAL_MS = 5500; // 5.5 секунд на один факт
+const SLIDE_INTERVAL_MS = 5500;
+const pad = (number) => String(number).padStart(2, '0');
+
+function formatDuration(seconds) {
+  const units = [['hour', 3600], ['minute', 60], ['second', 1]];
+  const parts = [];
+
+  for (const [unit, unitSeconds] of units) {
+    const amount = Math.floor(seconds / unitSeconds);
+    seconds %= unitSeconds;
+    if (amount > 0) {
+      parts.push(new Intl.NumberFormat('ru', { style: 'unit', unit, unitDisplay: 'long' }).format(amount));
+    }
+  }
+
+  return parts.join(' ');
+}
+
+function contestSlides(stats) {
+  const {
+    totalSubmissions, firstAccepted, totalParticipants, contestDurationSeconds,
+    highestAcceptanceProblem, maxFailedTest, verdicts, topLanguage, problemsSolved,
+    mostPopularProblem, totalTeams,
+  } = stats;
+
+  return [
+    totalSubmissions != null && {
+      category: 'РЕШЕНИЯ',
+      number: totalSubmissions,
+      label: 'решений отправлено',
+      quote: 'Каждая попытка — шаг к Accepted.',
+    },
+    firstAccepted && {
+      category: 'ПЕРВОЕ РЕШЕНИЕ',
+      number: `Задача ${firstAccepted.problemIndex}`,
+      label: firstAccepted.teamName
+        ? `команда «${firstAccepted.teamName}» открыла контест`
+        : 'первая успешно сданная задача',
+      quote: 'Первая успешная сдача в этом туре соревнований.',
+    },
+    totalParticipants != null && {
+      category: 'УЧАСТНИКИ',
+      number: totalParticipants,
+      label: 'участников в таблице контеста',
+      quote: 'Сборные команды программистов региона.',
+    },
+    {
+      category: 'ПИТАНИЕ',
+      number: '112',
+      label: 'кусков пиццы съедено',
+      quote: 'Топливо для решения сложнейших алгоритмов и структур данных.',
+    },
+    contestDurationSeconds > 0 && {
+      category: 'МАРАФОН',
+      number: '5 часов',
+      label: 'длилась упорная борьба за победу',
+      quote: '300 минут непрерывного мозгового штурма и оптимизации кода.',
+    },
+    highestAcceptanceProblem && {
+      category: 'РЕШАЕМОСТЬ',
+      number: `Задача ${highestAcceptanceProblem.index}`,
+      label: `наибольшая доля Accepted (${highestAcceptanceProblem.submissionAcceptRate}%)`,
+      quote: 'Задача с наибольшей долей успешных попыток среди проверенных.',
+    },
+    maxFailedTest != null && {
+      category: 'ТЕСТЫ',
+      number: maxFailedTest,
+      label: 'наибольший номер теста, на котором отклонили решение',
+      quote: 'Беспощадные скрытые краевые стресс-тесты от жюри контеста.',
+    },
+    (verdicts?.accepted > 0 || verdicts?.rejected > 0) && {
+      category: 'ТОЧНОСТЬ',
+      number: `${verdicts.acceptedPercentage}%`,
+      label: 'успешных попыток (Accepted)',
+      quote: 'Чистота алгоритмической мысли и точность реализации.',
+    },
+    topLanguage && {
+      category: 'ЯЗЫКИ',
+      number: topLanguage.name,
+      label: `лидер среди языков (${topLanguage.percentage}%)`,
+      quote: 'Выбор участников олимпиады на этом туре.',
+    },
+    problemsSolved != null && {
+      category: 'РЕЗУЛЬТАТЫ',
+      number: problemsSolved,
+      label: 'задач сдано суммарно командами',
+      quote: 'ХакИТ • 5 декабря 2026 г.',
+    },
+    mostPopularProblem && {
+      category: 'ЗАДАЧИ',
+      number: `Задача ${mostPopularProblem.index}`,
+      label: totalTeams > 0
+        ? `самая популярная задача (${mostPopularProblem.solveRate}% команд сдали)`
+        : 'самая популярная задача по числу отправок',
+      quote: 'Главная арена битвы за первые баллы в контесте.',
+    },
+    (totalTeams > 0 || totalParticipants === 0) && {
+      category: 'КОНТЕСТ',
+      number: totalTeams,
+      label: 'команд соревнуются за кубок',
+      quote: 'ХакИТ 2026 • Национальный исследовательский ТПУ',
+    },
+  ].filter(Boolean);
+}
 
 function MetricsPage() {
-  const [stats, setStats] = useState(null);
-  const [slideIndex, setSlideIndex] = useState(0);
+  const { stats, status } = useContestStatistics(3000);
+  const [selectedCategory, setSelectedCategory] = useState(null);
   const [isTransitioning, setIsTransitioning] = useState(false);
   const transitionTimeoutRef = useRef(null);
+  const slides = stats ? contestSlides(stats) : [];
+  const current = slides.find((slide) => slide.category === selectedCategory) ?? slides[0];
+  const slideIndex = slides.indexOf(current);
+  const nextCategory = slides.length > 1 ? slides[(slideIndex + 1) % slides.length].category : null;
 
-  useEffect(() => {
-    let isMounted = true;
-    const fetchStats = async () => {
-      try {
-        const res = await fetch(getPulseStatisticsUrl());
-        if (!res.ok) return;
-        const json = await res.json();
-        const data = json?.data ?? json?.result ?? json;
-        if (isMounted && data) {
-          setStats(data);
-        }
-      } catch (e) {
-        // silent
-      }
-    };
-
-    fetchStats();
-    const interval = setInterval(fetchStats, 3000);
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
-
-  const totalSubs = stats?.totalSubmissions ?? stats?.submissionsMade ?? 328;
-  const solved = stats?.problemsSolved ?? 42;
-  const acPercent = stats?.verdicts?.acceptedPercentage != null ? `${stats.verdicts.acceptedPercentage}%` : '68%';
-  const teams = stats?.totalTeams || 24;
-
-  const topLangEntry = stats?.languages ? Object.entries(stats.languages)[0] : null;
-  const topLangName = topLangEntry ? topLangEntry[0] : 'C++';
-  const topLangPct = topLangEntry ? `${topLangEntry[1].percentage}%` : '58%';
-
-  // Самая популярная задача по числу отправок
-  let popularProblem = 'A';
-  let popularProblemRate = '85%';
-  if (Array.isArray(stats?.problems) && stats.problems.length > 0) {
-    const sorted = [...stats.problems].sort((a, b) => (b.totalSubmissions || 0) - (a.totalSubmissions || 0));
-    if (sorted[0]) {
-      popularProblem = sorted[0].index || 'A';
-      popularProblemRate = sorted[0].solveRate != null ? `${sorted[0].solveRate}%` : '85%';
-    }
-  }
-
-  // Задача с самым высоким процентом решаемости (AC/Reject ratio)
-  let highestRatioProblem = 'A';
-  let highestRatioPct = '82%';
-  if (Array.isArray(stats?.problems) && stats.problems.length > 0) {
-    const withAttempts = stats.problems.filter((p) => (p.totalSubmissions || 0) > 0);
-    const pool = withAttempts.length > 0 ? withAttempts : stats.problems;
-    const sortedByRatio = [...pool].sort(
-      (a, b) => (b.submissionAcceptRate ?? b.solveRate ?? 0) - (a.submissionAcceptRate ?? a.solveRate ?? 0)
-    );
-    if (sortedByRatio[0]) {
-      highestRatioProblem = sortedByRatio[0].index || 'A';
-      highestRatioPct = `${sortedByRatio[0].submissionAcceptRate ?? sortedByRatio[0].solveRate ?? 82}%`;
-    }
-  }
-
-  const pad = (n) => String(n).padStart(2, '0');
-
-  const slides = useMemo(() => {
-    const rawSlides = [
-      {
-        category: 'РЕШЕНИЯ',
-        number: totalSubs,
-        label: 'решений отправлено',
-        quote: 'Каждая попытка — шаг к Accepted.',
-      },
-      {
-        category: 'ПЕРВОЕ РЕШЕНИЕ',
-        number: 'Задача F',
-        label: 'команда «чапман ред» открыла контест',
-        quote: 'Первая успешная сдача в сегодняшнем туре соревнований.',
-      },
-      {
-        category: 'УЧАСТНИКИ',
-        number: '98',
-        label: 'человек участвуют в олимпиаде',
-        quote: 'Сборные команды лучших программистов региона.',
-      },
-      {
-        category: 'ПИТАНИЕ',
-        number: '112',
-        label: 'кусков пиццы съедено',
-        quote: 'Топливо для решения сложнейших алгоритмов и структур данных.',
-      },
-      {
-        category: 'МАРАФОН',
-        number: '5 часов',
-        label: 'длилась упорная борьба за победу',
-        quote: '300 минут непрерывного мозгового штурма и оптимизации кода.',
-      },
-      {
-        category: 'РЕШАЕМОСТЬ',
-        number: `Задача ${highestRatioProblem}`,
-        label: `самый высокий процент сдачи AC/Reject (${highestRatioPct})`,
-        quote: 'Задача с наилучшей конверсией успешных попыток среди участников.',
-      },
-      {
-        category: 'ТЕСТЫ',
-        number: '49',
-        label: 'максимальный тест, на котором был Reject',
-        quote: 'Беспощадные скрытые краевые стресс-тесты от жюри контеста.',
-      },
-      {
-        category: 'ТОЧНОСТЬ',
-        number: acPercent,
-        label: 'успешных попыток (Accepted)',
-        quote: 'Чистота алгоритмической мысли и точность реализации.',
-      },
-      {
-        category: 'ЯЗЫКИ',
-        number: topLangName,
-        label: `лидер среди языков (${topLangPct})`,
-        quote: 'Выбор участников олимпиады на этом туре.',
-      },
-      {
-        category: 'РЕЗУЛЬТАТЫ',
-        number: solved,
-        label: 'задач сдано суммарно командами',
-        quote: 'ХакИТ • 5 декабря 2026 г.',
-      },
-      {
-        category: 'ЗАДАЧИ',
-        number: `Задача ${popularProblem}`,
-        label: `самая популярная задача (${popularProblemRate} сдали)`,
-        quote: 'Главная арена битвы за первые баллы в контесте.',
-      },
-      {
-        category: 'КОНТЕСТ',
-        number: teams,
-        label: 'команд соревнуются за кубок',
-        quote: 'ХакИТ 2026 • Национальный исследовательский ТПУ',
-      },
-    ];
-
-    return rawSlides.map((s, idx) => ({
-      ...s,
-      tag: `${pad(idx + 1)} / ФАКТ`,
-    }));
-  }, [totalSubs, solved, acPercent, teams, topLangName, topLangPct, popularProblem, popularProblemRate, highestRatioProblem, highestRatioPct]);
-
-  // Плавное переключение слайда с анимацией затухания и появления
-  const goToSlide = useCallback((nextIndex) => {
+  const goToSlide = useCallback((category) => {
     setIsTransitioning(true);
-    if (transitionTimeoutRef.current) {
-      clearTimeout(transitionTimeoutRef.current);
-    }
-
+    clearTimeout(transitionTimeoutRef.current);
     transitionTimeoutRef.current = setTimeout(() => {
-      setSlideIndex(nextIndex);
-      setTimeout(() => {
-        setIsTransitioning(false);
-      }, 40);
+      setSelectedCategory(category);
+      setIsTransitioning(false);
     }, 320);
   }, []);
 
-  // Автопереключение каждые 5-6 секунд (5500 мс)
   useEffect(() => {
-    const timer = setInterval(() => {
-      goToSlide((slideIndex + 1) % slides.length);
-    }, SLIDE_INTERVAL_MS);
+    if (!nextCategory) return;
+    const timer = setTimeout(() => goToSlide(nextCategory), SLIDE_INTERVAL_MS);
+    return () => clearTimeout(timer);
+  }, [nextCategory, goToSlide]);
 
-    return () => clearInterval(timer);
-  }, [slideIndex, slides.length, goToSlide]);
+  useEffect(() => () => clearTimeout(transitionTimeoutRef.current), []);
 
-  const current = slides[slideIndex] || slides[0];
   const fadeClass = isTransitioning ? 'metricspage__fade--out' : 'metricspage__fade--in';
 
   return (
     <div
       className="page metricspage"
       onClick={() => {
-        if (!isTransitioning) {
-          goToSlide((slideIndex + 1) % slides.length);
-        }
+        if (nextCategory && !isTransitioning) goToSlide(nextCategory);
       }}
     >
       <div className="metricspage__container">
-        {/* Top Header */}
         <header className="metricspage__header">
           <div className="metricspage__brand">ХакИТ</div>
-          <div className={`metricspage__category ${fadeClass}`}>{current.category}</div>
+          <div className={`metricspage__category ${fadeClass}`}>{current?.category}</div>
         </header>
 
         <div className="metricspage__divider" />
 
-        {/* Fact Tag */}
-        <div className="metricspage__tag-row">
-          <span className={`metricspage__tag ${fadeClass}`}>{current.tag}</span>
-        </div>
-
-        {/* Central Metric Value & Label with smooth cross-fade */}
-        <main className={`metricspage__center ${fadeClass}`}>
-          <div className="metricspage__number">{current.number}</div>
-          <div className="metricspage__label">{current.label}</div>
-        </main>
-
-        <div className="metricspage__divider" />
-
-        {/* Bottom Bar */}
-        <footer className="metricspage__footer">
-          <div className="metricspage__footer-left">
-            <div className={`metricspage__quote ${fadeClass}`}>{current.quote}</div>
-            <div className="metricspage__pagination-dashes">
-              {slides.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (!isTransitioning && idx !== slideIndex) {
-                      goToSlide(idx);
-                    }
-                  }}
-                  className={`metricspage__dash ${
-                    idx === slideIndex ? 'metricspage__dash--active' : ''
-                  }`}
-                  aria-label={`Слайд ${idx + 1}`}
-                />
-              ))}
+        {current ? (
+          <>
+            <div className="metricspage__tag-row">
+              <span className={`metricspage__tag ${fadeClass}`}>{pad(slideIndex + 1)} / ФАКТ</span>
             </div>
-          </div>
-          <div className={`metricspage__counter ${fadeClass}`}>
-            {pad(slideIndex + 1)} / {pad(slides.length)}
-          </div>
-        </footer>
+
+            <main className={`metricspage__center ${fadeClass}`}>
+              <div className="metricspage__number">{current.number}</div>
+              <div className="metricspage__label">{current.label}</div>
+            </main>
+
+            <div className="metricspage__divider" />
+
+            <footer className="metricspage__footer">
+              <div className="metricspage__footer-left">
+                {current.quote && <div className={`metricspage__quote ${fadeClass}`}>{current.quote}</div>}
+                <div className="metricspage__pagination-dashes">
+                  {slides.map(({ category }, idx) => (
+                    <button
+                      key={category}
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        if (!isTransitioning && idx !== slideIndex) goToSlide(category);
+                      }}
+                      className={`metricspage__dash ${idx === slideIndex ? 'metricspage__dash--active' : ''}`}
+                      aria-label={category}
+                    />
+                  ))}
+                </div>
+              </div>
+              <div className={`metricspage__counter ${fadeClass}`}>
+                {pad(slideIndex + 1)} / {pad(slides.length)}
+              </div>
+            </footer>
+          </>
+        ) : (
+          <main className="metricspage__center" role="status">
+            <div className="metricspage__label">
+              {status === 'unavailable' ? 'Статистика временно недоступна' : 'Ожидаем статистику контеста'}
+            </div>
+          </main>
+        )}
       </div>
     </div>
   );

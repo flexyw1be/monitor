@@ -92,6 +92,7 @@ function AdminPage() {
   const [authenticated, setAuthenticated] = useState(null)
   const [settings, setSettings] = useState(emptySettings)
   const [logs, setLogs] = useState('')
+  const [freezeMinutes, setFreezeMinutes] = useState('')
   const [conversion, setConversion] = useState('')
   const [apiResult, setApiResult] = useState('')
   const [message, setMessage] = useState('')
@@ -161,12 +162,12 @@ function AdminPage() {
     setMessage('')
     setError('')
     try {
-      const result = await request(getUnfreezeUploadUrl(), {
+      await request(getUnfreezeUploadUrl(freezeMinutes), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain' },
         body: logs,
       })
-      setMessage(`Логи сохранены: ${result.message}`)
+      setMessage('Лог разморозки сохранён')
     } catch (requestError) {
       handleRequestError(requestError)
     }
@@ -176,6 +177,7 @@ function AdminPage() {
     try {
       const result = await request(getUnfreezeLogsUrl())
       setLogs(result.data || '')
+      setConversion('')
     } catch (requestError) {
       handleRequestError(requestError)
     }
@@ -183,8 +185,9 @@ function AdminPage() {
 
   const convertLogs = async () => {
     setError('')
+    setConversion('')
     try {
-      const result = await request(getSarisConverterUrl(), {
+      const result = await request(getSarisConverterUrl(freezeMinutes), {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain' },
         body: logs,
@@ -243,7 +246,11 @@ function AdminPage() {
 
       <section className="admin-card">
         <h2>Логи разморозки</h2>
-        <textarea className="admin-log" onChange={(event) => setLogs(event.target.value)} placeholder="Вставьте лог Codeforces" value={logs} />
+        <textarea className="admin-log" onChange={(event) => setLogs(event.target.value)} placeholder="Вставьте S4RiS JSON или экспорт Codeforces" value={logs} />
+        <label>
+          Минута заморозки от начала контеста (для экспорта Codeforces)
+          <input type="number" min="0" step="1" value={freezeMinutes} onChange={(event) => setFreezeMinutes(event.target.value)} />
+        </label>
         <div className="admin-actions">
           <button className="admin-secondary" onClick={loadLogs} type="button">Загрузить сохранённые</button>
           <button className="admin-secondary" onClick={convertLogs} type="button">Преобразовать в S4RiS</button>

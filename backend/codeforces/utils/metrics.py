@@ -1,25 +1,52 @@
 from collections import Counter
 from typing import Any
 
+PENDING_VERDICTS = {None, "TESTING", "SUBMITTED"}
+TEST_FAILURE_VERDICTS = {
+    "WRONG_ANSWER",
+    "PRESENTATION_ERROR",
+    "RUNTIME_ERROR",
+    "TIME_LIMIT_EXCEEDED",
+    "MEMORY_LIMIT_EXCEEDED",
+    "IDLENESS_LIMIT_EXCEEDED",
+}
+
+
+def problem_metrics(index: str, total_teams: int, name: str | None = None) -> dict[str, Any]:
+    return {
+        "index": index,
+        "name": name or f"Problem {index}",
+        "solvedCount": 0,
+        "attemptedCount": 0,
+        "totalTeams": total_teams,
+        "solveRate": 0.0,
+        "attemptSolveRate": 0.0,
+        "totalSubmissions": 0,
+        "acceptedSubmissions": 0,
+        "rejectedSubmissions": 0,
+        "submissionAcceptRate": 0.0,
+    }
+
 
 def calculate_contest_metrics(
     standings: dict[str, Any] | None = None,
     submissions: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Calculate contest statistics and metrics from standings and submissions.
-
-    Computes:
-    - totalSubmissions: total count of attempts across all teams/problems
-    - problemsSolved: count of solved problems across all teams
-    - verdicts: accepted/rejected counts, percentages, and breakdown by verdict
-    - languages: breakdown of submissions by programming language (count & percentage)
-    - problems: per-problem metrics (solve rate, attempt solve rate, submissions)
-    - totalTeams: total number of participating teams in the standings
-    """
+    """Calculate scoreboard statistics and highlights from cached Codeforces data."""
     standings_result = standings.get("result", {}) if isinstance(standings, dict) else {}
     rows = standings_result.get("rows", [])
     problems_meta = standings_result.get("problems", [])
+    contest = standings_result.get("contest", {})
     total_teams = len(rows)
+    participants = {
+        member["handle"].casefold()
+        for row in rows
+        for member in row.get("party", {}).get("members", [])
+        if member.get("handle")
+    }
+    total_participants = (
+        len(participants) if participants or standings_result.get("rows") == [] else None
+    )
 
     standings_solved = 0
     standings_submissions = 0
@@ -27,19 +54,7 @@ def calculate_contest_metrics(
 
     for idx, prob in enumerate(problems_meta):
         p_index = prob.get("index", str(idx))
-        problem_stats[p_index] = {
-            "index": p_index,
-            "name": prob.get("name", f"Problem {p_index}"),
-            "solvedCount": 0,
-            "attemptedCount": 0,
-            "totalTeams": total_teams,
-            "solveRate": 0.0,
-            "attemptSolveRate": 0.0,
-            "totalSubmissions": 0,
-            "acceptedSubmissions": 0,
-            "rejectedSubmissions": 0,
-            "submissionAcceptRate": 0.0,
-        }
+        problem_stats[p_index] = problem_metrics(p_index, total_teams, prob.get("name"))
 
     for row in rows:
         results = row.get("problemResults", [])
@@ -60,19 +75,7 @@ def calculate_contest_metrics(
                 else str(idx)
             )
             if p_index not in problem_stats:
-                problem_stats[p_index] = {
-                    "index": p_index,
-                    "name": f"Problem {p_index}",
-                    "solvedCount": 0,
-                    "attemptedCount": 0,
-                    "totalTeams": total_teams,
-                    "solveRate": 0.0,
-                    "attemptSolveRate": 0.0,
-                    "totalSubmissions": 0,
-                    "acceptedSubmissions": 0,
-                    "rejectedSubmissions": 0,
-                    "submissionAcceptRate": 0.0,
-                }
+                problem_stats[p_index] = problem_metrics(p_index, total_teams)
             stat = problem_stats[p_index]
             if is_solved:
                 stat["solvedCount"] += 1
@@ -83,57 +86,31 @@ def calculate_contest_metrics(
             stat["rejectedSubmissions"] += rejected
             stat["totalSubmissions"] += rejected
 
-    # If standings had no problems/rows, attempt to build problem stats from submissions
     raw_subs = submissions or []
-    if not problem_stats and raw_subs:
-        sub_prob_data: dict[str, dict[str, Any]] = {}
-        unique_teams_by_prob: dict[str, set[str]] = {}
-        solved_teams_by_prob: dict[str, set[str]] = {}
+    submissions_by_problem: dict[str, list[dict[str, Any]]] = {}
+    for sub in raw_subs:
+        if p_index := sub.get("problemIndex"):
+            submissions_by_problem.setdefault(p_index, []).append(sub)
 
-        for sub in raw_subs:
-            p_idx = sub.get("problemIndex")
-            if not p_idx:
-                continue
-            team = sub.get("teamHandle") or sub.get("teamName") or ""
-            if p_idx not in sub_prob_data:
-                sub_prob_data[p_idx] = {
-                    "index": p_idx,
-                    "name": f"Problem {p_idx}",
-                    "solvedCount": 0,
-                    "attemptedCount": 0,
-                    "totalTeams": 0,
-                    "solveRate": 0.0,
-                    "attemptSolveRate": 0.0,
-                    "totalSubmissions": 0,
-                    "acceptedSubmissions": 0,
-                    "rejectedSubmissions": 0,
-                    "submissionAcceptRate": 0.0,
-                }
-                unique_teams_by_prob[p_idx] = set()
-                solved_teams_by_prob[p_idx] = set()
+    for p_index, attempts in submissions_by_problem.items():
+        if p_index not in problem_stats:
+            problem_stats[p_index] = problem_metrics(p_index, total_teams)
 
-            stat = sub_prob_data[p_idx]
-            stat["totalSubmissions"] += 1
-            if team:
-                unique_teams_by_prob[p_idx].add(team)
-            if sub.get("verdict") == "OK":
-                stat["acceptedSubmissions"] += 1
-                if team:
-                    solved_teams_by_prob[p_idx].add(team)
-            elif sub.get("verdict") and sub.get("verdict") != "TESTING":
-                stat["rejectedSubmissions"] += 1
+        stat = problem_stats[p_index]
+        # Standings collapse repeated submissions from the same team.
+        accepted = [sub for sub in attempts if sub.get("verdict") == "OK"]
+        stat["totalSubmissions"] = len(attempts)
+        stat["acceptedSubmissions"] = len(accepted)
+        stat["rejectedSubmissions"] = sum(
+            sub.get("verdict") not in PENDING_VERDICTS and sub.get("verdict") != "OK"
+            for sub in attempts
+        )
 
-        for p_idx, stat in sub_prob_data.items():
-            stat["attemptedCount"] = len(unique_teams_by_prob[p_idx])
-            stat["solvedCount"] = len(solved_teams_by_prob[p_idx])
-            if stat["attemptedCount"] > 0:
-                stat["attemptSolveRate"] = round((stat["solvedCount"] / stat["attemptedCount"]) * 100, 1)
-                stat["solveRate"] = stat["attemptSolveRate"]
-            if stat["totalSubmissions"] > 0:
-                stat["submissionAcceptRate"] = round(
-                    (stat["acceptedSubmissions"] / stat["totalSubmissions"]) * 100, 1
-                )
-            problem_stats[p_idx] = stat
+        if not rows:
+            teams = {sub.get("teamHandle") or sub.get("teamName") for sub in attempts}
+            solved_teams = {sub.get("teamHandle") or sub.get("teamName") for sub in accepted}
+            stat["attemptedCount"] = len(teams - {None, ""})
+            stat["solvedCount"] = len(solved_teams - {None, ""})
 
     # Compute percentages for problems
     for stat in problem_stats.values():
@@ -143,9 +120,12 @@ def calculate_contest_metrics(
             stat["attemptSolveRate"] = round(
                 (stat["solvedCount"] / stat["attemptedCount"]) * 100, 1
             )
-        if stat["totalSubmissions"] > 0:
+            if not total_teams:
+                stat["solveRate"] = stat["attemptSolveRate"]
+        evaluated_submissions = stat["acceptedSubmissions"] + stat["rejectedSubmissions"]
+        if evaluated_submissions:
             stat["submissionAcceptRate"] = round(
-                (stat["acceptedSubmissions"] / stat["totalSubmissions"]) * 100, 1
+                100 * stat["acceptedSubmissions"] / evaluated_submissions, 1
             )
 
     total_submissions = max(len(raw_subs), standings_submissions)
@@ -175,7 +155,7 @@ def calculate_contest_metrics(
     if verdict_counter:
         accepted_count = verdict_counter.get("OK", 0)
         rejected_count = sum(
-            cnt for v, cnt in verdict_counter.items() if v not in ("OK", "TESTING")
+            cnt for v, cnt in verdict_counter.items() if v != "OK" and v not in PENDING_VERDICTS
         )
         evaluated = accepted_count + rejected_count
         accepted_pct = round((accepted_count / evaluated) * 100, 1) if evaluated > 0 else 0.0
@@ -190,9 +170,44 @@ def calculate_contest_metrics(
         by_verdict = {"OK": accepted_count, "REJECTED": rejected_count} if evaluated > 0 else {}
 
     problems_list = sorted(problem_stats.values(), key=lambda p: str(p.get("index", "")))
+    most_popular = max(
+        (p for p in problems_list if p["totalSubmissions"]),
+        key=lambda p: p["totalSubmissions"],
+        default=None,
+    )
+    highest_acceptance = max(
+        (p for p in problems_list if p["acceptedSubmissions"] + p["rejectedSubmissions"]),
+        key=lambda p: p["acceptedSubmissions"] / (
+            p["acceptedSubmissions"] + p["rejectedSubmissions"]
+        ),
+        default=None,
+    )
+    first_accepted = min(
+        (
+            sub
+            for sub in raw_subs
+            if sub.get("verdict") == "OK"
+            and sub.get("problemIndex")
+            and sub.get("relativeTimeSeconds") is not None
+        ),
+        key=lambda sub: (sub["relativeTimeSeconds"], sub["id"]),
+        default=None,
+    )
+    # A test failure happens on the test immediately after the ones that passed.
+    max_failed_test = max(
+        (
+            sub["passedTestCount"] + 1
+            for sub in raw_subs
+            if sub.get("verdict") in TEST_FAILURE_VERDICTS
+            and sub.get("passedTestCount") is not None
+        ),
+        default=None,
+    )
+    top_language = next(iter(languages), None)
+    problems_solved = standings_solved if rows else sum(p["solvedCount"] for p in problems_list)
 
     return {
-        "problemsSolved": standings_solved if standings_result else sum(p["solvedCount"] for p in problems_list),
+        "problemsSolved": problems_solved,
         "submissionsMade": total_submissions,
         "totalSubmissions": total_submissions,
         "verdicts": {
@@ -205,4 +220,15 @@ def calculate_contest_metrics(
         "languages": languages,
         "problems": problems_list,
         "totalTeams": total_teams,
+        "totalParticipants": total_participants,
+        "contestDurationSeconds": contest.get("durationSeconds"),
+        "contestStartTimeSeconds": contest.get("startTimeSeconds"),
+        "firstAccepted": {
+            "problemIndex": first_accepted["problemIndex"],
+            "teamName": first_accepted.get("teamName") or first_accepted.get("teamHandle"),
+        } if first_accepted else None,
+        "maxFailedTest": max_failed_test,
+        "mostPopularProblem": most_popular,
+        "highestAcceptanceProblem": highest_acceptance,
+        "topLanguage": {"name": top_language, **languages[top_language]} if top_language else None,
     }

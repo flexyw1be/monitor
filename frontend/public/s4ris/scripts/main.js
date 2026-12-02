@@ -57,7 +57,7 @@ function Contestant(name) {
      Actual time of the last successful submission.
      */
     this.lastSuccessTime = 0;
-    this.runInfoHash = {};
+    this.runInfoHash = Object.create(null);
     this.place = 1;
 
     this.addRun = function (run) {
@@ -116,7 +116,7 @@ function Contest(json, defrostingComparatorName) {
     };
 
     this.getContestants = function () {
-        var contestantsHash = {};
+        var contestantsHash = Object.create(null);
         for (var idx in this.inputLog.contestants) {
             contestantsHash['' + this.inputLog.contestants[idx] + ''] = new Contestant(this.inputLog.contestants[idx]);
         }
@@ -124,7 +124,7 @@ function Contest(json, defrostingComparatorName) {
     }
 
     this.getProblems = function () {
-        var problemsHash = {};
+        var problemsHash = Object.create(null);
         for (var idx in this.inputLog.problemLetters) {
             problemsHash['' + this.inputLog.problemLetters[idx] + ''] = new Problem(this.inputLog.problemLetters[idx]);
         }
@@ -497,17 +497,11 @@ function Standings(cHash, limit, defrostingComparatorName) {
     }
 }
 
-function JSONLogPanelControl() {
-    var $contestLogDiv = $('#contest-log');
-    $contestLogDiv.fadeOut();
-}
-
 /**
  Append to the page a template of the contestant row.
  */
 function createTemplateRow(idx) {
     $('#standings-table').append('<div class="element" id="' + idx + '" style=" z-index:0"><table class="contestant-info"><tr><td><div class="contestant"></div></td></tr><tr style="top 50px;"><td><table class="problems-list"><tr><td class="info"><div class="info-caption">' + L18n.autoTranslate("place") + '</div><div class="info-text" id="place">0</div></td><td class="problem"><div class="problem-caption">&nbsp;</div><div class="problem-result" id="no-submitions">.</div></td><td class="info"><div class="info-caption">' + L18n.autoTranslate("solvedProblems") + '</div><div class="info-text" id="totalSolved">0</div></td><td class="info"><div class="info-caption">' + L18n.autoTranslate("penalty") + '</div><div class="info-text" id="penalty">0</div></td></tr></table></td></tr></table></div>');
-    $
 };
 
 /**
@@ -515,11 +509,11 @@ function createTemplateRow(idx) {
  Problem ID is its name.
  */
 function fillProblemNames(problemsList) {
-    $('.problem:last > .problem-caption').html(problemsList[0]);
+    $('.problem:last > .problem-caption').text(problemsList[0]);
     $('.problem:last').attr('id', problemsList[0]);
     for (var i = 1; i < problemsList.length; i++) {
         $('.problem:last').clone().insertAfter('.problem:last');
-        $('.problem:last > .problem-caption').html(problemsList[i]);
+        $('.problem:last > .problem-caption').text(problemsList[i]);
         $('.problem:last').attr('id', problemsList[i]);
     }
 }
@@ -535,7 +529,7 @@ function getRow(idx) {
  Set contestant name.
  */
 function setContestantName(idx, name) {
-    getRow(idx).find('.contestant').html(name);
+    getRow(idx).find('.contestant').text(name);
 }
 
 /**
@@ -624,7 +618,7 @@ function removeCurrentRow(idx) {
  Sets the name of the contest.
  */
 function setContestCaption(caption) {
-    $('#contest-name').html(caption);
+    $('#contest-name').text(caption);
 }
 
 /**
@@ -703,66 +697,62 @@ function setAdaptiveRow(rowHeight) {
     $('.problem-result').css('font-size', problemResultFontHeight + 'em').width(problemResultWidth);
 }
 
-$('document').ready(function () {
-    $('#inner #show-log').click(JSONLogPanelControl);
-    $('.download-button').click(function () {
-        try {
-            var selectedFormat = $('.select-log').val();
-            frameSize = $('.select-frameSize').val();
-            topLimit = $('.select-currentRow').val();
-            if (topLimit > frameSize - 1) {
-                alert(L18n.autoTranslate("wrongInputCombination"));
-                return;
-            }
-            var defrostingComparatorName = $('.select-defrosting-order').val();
-            var contest;
-            if (selectedFormat == 'stand') {
-                var json = eval('(' + $('textarea').val() + ')');
-                contest = new Contest(json, defrostingComparatorName);
-            } else if (selectedFormat == 'ejudge') {
-                var Log = new EJudgeConvertor($('textarea').val());
-                contest = new Contest(Log.convert(), defrostingComparatorName);
-            }
+L18n = new L18n();
 
-            var standings = contest.createFrozenStandings();
-            var problemsHash = contest.getProblems();
-            var limit = contest.getTimeBeforeFreeze();
-            var problemsList = new Array();
-            setContestCaption(contest.getContestName());
-            for (var letter in problemsHash) {
-                problemsList[problemsList.length] = problemsHash[letter].name;
-            }
-            problemsList.sort();
-            var size = standings.size();
-            setAdaptiveSize(frameSize);
-            for (var i = 0; i < size; i++) {
-                createTemplateRow(i);
-                fillProblemNames(problemsList);
-                setContestantName(i, standings.get(i).name);
-                setContestantRunInfo(i, standings.get(i), limit);
-            }
-            setAdaptiveRow(rowHeight);
-            standings.updatePlaces();
-            // hide control panel
-            JSONLogPanelControl();
-            // go to the bottom of the table
-            standings.setCurTopRow(size - frameSize);
-            setTopRow(standings.getCurTopRow(), 4000, {easing: 'easeInQuad'});
-            // setup current row
-            standings.setCurRow(size - 1);
-            standings.setCurFrameRow(frameSize - 1);
-            setCurrentRow(standings.getCurRow());
-            document.onkeydown = function (e) {
-                if (e.which == 78) { // process "Next Step". Key "N".
-                    standings.goNext();
-                } else if (e.which == 70) { // process "Fast Next Step". Key "F".
-                    standings.goFFNext();
-                } else if (e.which == 66) { // move current row down. Key "B".
-                    standings.goBack();
-                }
-            };
-        } catch (Exception) {
-            alert(L18n.autoTranslate("loadError"))
-        }
+function renderFrozenStandings(log) {
+    const contest = new Contest(log, 'alphabeticProblemOrder');
+    const standings = contest.createFrozenStandings();
+    const limit = contest.getTimeBeforeFreeze();
+    const problems = [...contest.getProblemsList()].sort();
+    const size = standings.size();
+    frameSize = Math.min(5, size);
+    topLimit = Math.min(2, frameSize - 1);
+
+    $('#standings-table').empty();
+    setContestCaption(contest.getContestName());
+    setAdaptiveSize(5);
+    for (let row = 0; row < size; row++) {
+        createTemplateRow(row);
+        fillProblemNames(problems);
+        setContestantName(row, standings.get(row).name);
+        setContestantRunInfo(row, standings.get(row), limit);
+    }
+    setAdaptiveRow(rowHeight);
+    standings.updatePlaces();
+    standings.setCurTopRow(size - frameSize);
+    setTopRow(standings.getCurTopRow(), 0);
+    standings.setCurRow(size - 1);
+    standings.setCurFrameRow(frameSize - 1);
+    setCurrentRow(standings.getCurRow());
+
+    document.addEventListener('keydown', (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+        if (event.code === 'KeyN') standings.goNext();
+        else if (event.code === 'KeyF') standings.goFFNext();
+        else if (event.code === 'KeyB') standings.goBack();
     });
-});
+}
+
+async function loadSavedStandings() {
+    const status = document.getElementById('unfreeze-status');
+    try {
+        const response = await fetch('/api/unfreeze/standings', {
+            cache: 'no-store',
+            signal: AbortSignal.timeout(10000),
+        });
+        if (!response.ok) throw new Error('Failed to load standings');
+        const { data } = await response.json();
+        if (data) {
+            status.hidden = true;
+            renderFrozenStandings(data);
+            return;
+        }
+        status.textContent = 'Лог разморозки ещё не загружен. Сохраните его в админке.';
+    } catch {
+        status.hidden = false;
+        status.textContent = 'Не удалось открыть лог разморозки. Проверьте его в админке.';
+    }
+    setTimeout(loadSavedStandings, 2000);
+}
+
+document.addEventListener('DOMContentLoaded', loadSavedStandings);

@@ -34,9 +34,9 @@ def parse_submissions(data: dict) -> list[dict] | None:
             "relativeTimeSeconds": submission["relativeTimeSeconds"],
             "problemIndex": submission["problem"]["index"],
             "teamHandle": member["handle"],
-            "teamName": member.get("name", member["handle"]),
+            "teamName": author.get("teamName") or member.get("name") or member["handle"],
             "programmingLanguage": parse_programming_language(submission["programmingLanguage"]),
             "verdict": submission.get("verdict"),
-            "passedTestCount": submission.get("passedTestCount", 0),
+            "passedTestCount": submission.get("passedTestCount"),
         })
     return submissions

@@ -9,5 +9,8 @@ export const getPulseSubmissionsUrl = () => apiUrl('/pulse/submissions');
 export const getPulseStandingsUrl = () => apiUrl('/pulse/standings');
 export const getPulseStatisticsUrl = () => apiUrl('/pulse/statistics');
 export const getUnfreezeLogsUrl = () => apiUrl('/unfreeze/get-logs');
-export const getUnfreezeUploadUrl = () => apiUrl('/unfreeze/load-logs');
-export const getSarisConverterUrl = () => apiUrl('/utils/map-codeforces-log-into-saris');
+const unfreezeLogUrl = (path, freezeMinutes) => apiUrl(freezeMinutes === '' || freezeMinutes == null
+  ? path
+  : `${path}?${new URLSearchParams({ freeze_minutes: freezeMinutes })}`);
+export const getUnfreezeUploadUrl = (freezeMinutes) => unfreezeLogUrl('/unfreeze/load-logs', freezeMinutes);
+export const getSarisConverterUrl = (freezeMinutes) => unfreezeLogUrl('/utils/map-codeforces-log-into-saris', freezeMinutes);
