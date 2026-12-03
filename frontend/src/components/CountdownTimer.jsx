@@ -1,124 +1,68 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useEffect, useState } from 'react';
 import dayjs from 'dayjs';
 
-const calcTimeLeft = (target) => {
-  if (!target) return 0;
-  const diff = dayjs(target).diff(dayjs());
-  if (diff <= 0) return 0;
-  return Math.max(0, Math.floor(diff / 10) * 10);
-};
+const TICK_MS = 10;
+const ZERO_DISPLAY_MS = 3000;
 
-function CountdownTimer({ targetDate }) {
-  const [time, setTime] = useState(() => calcTimeLeft(targetDate));
-  const [isPaused, setPaused] = useState(false);
-  const intervalRef = useRef(null);
-  const pauseTimeoutRef = useRef(null);
-  const [phase, setPhase] = useState('countdown');
-  const targetRef = useRef(targetDate);
-
-  useEffect(() => {
-    if (!targetDate) return;
-    if (targetRef.current !== targetDate) {
-      targetRef.current = targetDate;
-      setPhase('countdown');
-      setPaused(false);
-      clearInterval(intervalRef.current);
-      clearTimeout(pauseTimeoutRef.current);
-      setTime(calcTimeLeft(targetDate));
-    }
-  }, [targetDate]);
-
-  useEffect(() => {
-    if (!targetRef.current || phase !== 'countdown' || isPaused) return;
-
-    const msLeft = () => dayjs(targetRef.current).diff(dayjs());
-    const toMillisOnly = (val) => Math.max(0, Math.floor(val / 10) * 10);
-
-    setTime(toMillisOnly(msLeft()));
-
-    intervalRef.current = setInterval(() => {
-      setTime(() => {
-        const left = toMillisOnly(msLeft());
-
-        if (left <= 0) {
-          clearInterval(intervalRef.current);
-          setPhase('after');
-          return 0;
-        }
-
-        if (left === 10 && !isPaused) {
-          setPaused(true);
-          pauseTimeoutRef.current = setTimeout(() => {
-            setPaused(false);
-            setPhase('after');
-            setTime(0);
-          }, 100);
-          return 10;
-        }
-
-        return left;
-      });
-    }, 10);
-
-    return () => {
-      clearInterval(intervalRef.current);
-      clearTimeout(pauseTimeoutRef.current);
-    };
-  }, [isPaused, phase, targetDate]);
-
-  useEffect(() => {
-    if (phase === 'after') {
-      const timer = setTimeout(() => {
-        setPhase('dot');
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [phase]);
-
-  const formatTime = (timeMs) => {
-    const hours = Math.floor(timeMs / 3600000);
-    const minutes = Math.floor((timeMs % 3600000) / 60000);
-    const seconds = Math.floor((timeMs % 60000) / 1000);
-    const milliseconds = Math.floor((timeMs % 1000) / 10);
-
-    const lessThanMinute = timeMs < 60000;
-    const showMs = timeMs < 1800000 && timeMs >= 60000;
-
-    if (lessThanMinute) {
-      return (
-        <div className="timer-demo">
-          {seconds.toString().padStart(2, '0')}
-          <span className="timer-ms">.{milliseconds.toString().padStart(2, '0')}</span>
-        </div>
-      );
-    }
-
-    let timeString =
-      hours > 0
-        ? `${hours.toString().padStart(2, '0')}:${minutes
-            .toString()
-            .padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`
-        : `${minutes.toString().padStart(2, '0')}:${seconds
-            .toString()
-            .padStart(2, '0')}`;
-
-    return (
-      <div className="timer-demo">
-        {timeString}
-        {showMs && (
-          <span className="timer-ms">
-            .{milliseconds.toString().padStart(2, '0')}
-          </span>
-        )}
-      </div>
-    );
-  };
-
-  if (phase === 'dot') {
-    return <div className="timer-demo">.</div>;
-  }
-
-  return formatTime(time);
+function getTimeLeft(deadline) {
+  const remaining = deadline - Date.now();
+  return remaining > 0 ? Math.ceil(remaining / TICK_MS) * TICK_MS : 0;
 }
 
-export default CountdownTimer;
+function Countdown({
+  deadline,
+  className = 'timer-demo',
+  fractionClassName = 'timer-ms',
+  finishedDisplay,
+}) {
+  const [time, setTime] = useState(() => getTimeLeft(deadline));
+  const [showDot, setShowDot] = useState(false);
+
+  useEffect(() => {
+    if (!Number.isFinite(deadline)) return;
+
+    function scheduleTick() {
+      const remaining = Math.max(0, deadline - Date.now());
+      return setTimeout(tick, Math.min(TICK_MS, remaining));
+    }
+
+    function tick() {
+      const remaining = getTimeLeft(deadline);
+      setTime(remaining);
+      timeout = remaining > 0
+        ? scheduleTick()
+        : setTimeout(() => setShowDot(true), ZERO_DISPLAY_MS);
+    }
+
+    let timeout = scheduleTick();
+    return () => clearTimeout(timeout);
+  }, [deadline]);
+
+  if (showDot) {
+    return finishedDisplay ?? <div className={className}>.</div>;
+  }
+
+  const hours = Math.floor(time / 3600000);
+  const minutes = Math.floor((time % 3600000) / 60000);
+  const seconds = Math.floor((time % 60000) / 1000);
+  const hundredths = (time % 1000) / TICK_MS;
+
+  const parts = [seconds];
+  if (time >= 60000) parts.unshift(minutes);
+  if (hours > 0) parts.unshift(hours);
+  const timeString = parts.map((value) => String(value).padStart(2, '0')).join(':');
+
+  return (
+    <div className={className}>
+      {timeString}
+      {time < 1800000 && (
+        <span className={fractionClassName}>.{String(hundredths).padStart(2, '0')}</span>
+      )}
+    </div>
+  );
+}
+
+export default function CountdownTimer({ targetDate, ...displayProps }) {
+  const deadline = targetDate ? dayjs(targetDate).valueOf() : NaN;
+  return <Countdown key={deadline} deadline={deadline} {...displayProps} />;
+}

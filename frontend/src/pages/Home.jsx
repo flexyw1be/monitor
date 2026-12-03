@@ -16,7 +16,7 @@ function Home({ staffData }) {
   );
 
   const targetDate =
-    formatTarget(staffData?.pulse_timer_end_time) ?? fallbackRef.current;
+    formatTarget(staffData?.time_start) ?? fallbackRef.current;
 
   return (
     <div className="page home">
@@ -49,7 +49,7 @@ function Home({ staffData }) {
 
           {/* Official Timer Box */}
           <div className="home__timer-card">
-            <div className="home__timer-label">ВРЕМЯ ДО ЗАВЕРШЕНИЯ ТУРА</div>
+            <div className="home__timer-label">ВРЕМЯ ДО СТАРТА</div>
             <div className="home__timer-display">
               <CountdownTimer targetDate={targetDate} />
             </div>

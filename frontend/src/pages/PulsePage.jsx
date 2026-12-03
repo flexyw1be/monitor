@@ -2,135 +2,13 @@ import './PulsePage.css'
 import React, { useEffect, useState, useRef, useMemo } from 'react'
 import dayjs from 'dayjs'
 import { getPulseSubmissionsUrl, getPulseStandingsUrl } from '../config'
+import CountdownTimer from '../components/CountdownTimer'
 import useContestStatistics from '../hooks/useContestStatistics'
 
 const formatTarget = (value) => {
   if (!value) return null;
   return value.replace(' ', 'T');
 };
-
-const calcTimeLeft = (target) => {
-  if (!target) return 0;
-  const diff = dayjs(target).diff(dayjs());
-  if (diff <= 0) return 0;
-  return Math.max(0, Math.floor(diff / 10) * 10);
-};
-
-function CountdownTimer({ targetDate }) {
-  const [time, setTime] = useState(() => calcTimeLeft(targetDate));
-  const [isPaused, setPaused] = useState(false);
-  const intervalRef = useRef(null);
-  const pauseTimeoutRef = useRef(null);
-  const [phase, setPhase] = useState('countdown'); // countdown | after | dot
-  const targetRef = useRef(targetDate);
-
-  useEffect(() => {
-    if (!targetDate) return;
-    if (targetRef.current !== targetDate) {
-      targetRef.current = targetDate;
-      setPhase('countdown');
-      setPaused(false);
-      clearInterval(intervalRef.current);
-      clearTimeout(pauseTimeoutRef.current);
-      setTime(calcTimeLeft(targetDate));
-    }
-  }, [targetDate]);
-
-  useEffect(() => {
-    if (!targetRef.current || phase !== 'countdown' || isPaused) return;
-
-    const msLeft = () => dayjs(targetRef.current).diff(dayjs());
-    const toMillisOnly = (val) => Math.max(0, Math.floor(val / 10) * 10);
-
-    setTime(toMillisOnly(msLeft()));
-
-    intervalRef.current = setInterval(() => {
-      setTime((prev) => {
-        const left = toMillisOnly(msLeft());
-
-        if (left <= 0) {
-          clearInterval(intervalRef.current);
-          setPhase('after');
-          return 0;
-        }
-
-        if (left === 10 && !isPaused) {
-          setPaused(true);
-          pauseTimeoutRef.current = setTimeout(() => {
-            setPaused(false);
-            setPhase('after');
-            setTime(0);
-          }, 100);
-          return 10;
-        }
-
-        return left;
-      });
-    }, 10);
-
-    return () => {
-      clearInterval(intervalRef.current);
-      clearTimeout(pauseTimeoutRef.current);
-    };
-  }, [isPaused, phase, targetDate]);
-
-  useEffect(() => {
-    if (phase === 'after') {
-      const timer = setTimeout(() => {
-        setPhase('dot');
-      }, 3000);
-      return () => clearTimeout(timer);
-    }
-  }, [phase]);
-
-  const formatTime = (timeMs) => {
-    const totalMs = timeMs;
-    const hours = Math.floor(totalMs / 3600000);
-    const minutes = Math.floor((totalMs % 3600000) / 60000);
-    const seconds = Math.floor((totalMs % 60000) / 1000);
-    const milliseconds = Math.floor((totalMs % 1000) / 10);
-    const showMs = totalMs < 1800000 && totalMs >= 60000; // менее 30 минут, но не менее 1 минуты
-    const lessThanMinute = totalMs < 60000; // менее 1 минуты
-
-    // Если менее минуты - показываем только секунды и миллисекунды
-    if (lessThanMinute) {
-      return (
-        <div className="pulsepage__timer">
-          {seconds.toString().padStart(2, '0')}
-          <span className="pulsepage__timer-ms">.{milliseconds.toString().padStart(2, '0')}</span>
-        </div>
-      );
-    }
-
-    let timeString = '';
-    if (hours > 0) {
-      timeString = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-    } else {
-      timeString = `${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-    }
-
-    if (showMs) {
-      return (
-        <div className="pulsepage__timer">
-          {timeString}
-          <span className="pulsepage__timer-ms">.{milliseconds.toString().padStart(2, '0')}</span>
-        </div>
-      );
-    }
-
-    return (
-      <div className="pulsepage__timer">
-        {timeString}
-      </div>
-    );
-  };
-
-  if (phase === 'dot') {
-    return <div className="pulsepage__timer pulsepage__timer--dot">.</div>;
-  }
-
-  return formatTime(time);
-}
 
 function SubmissionCard({ submission }) {
   const [isNew, setIsNew] = useState(true);
@@ -463,7 +341,12 @@ function PulsePage({ staffData }) {
     <div className="page pulsepage">
       <div className="pulsepage__grid">
         <div className="pulsepage__block pulsepage__block--top-left">
-          <CountdownTimer targetDate={targetDate} />
+          <CountdownTimer
+            targetDate={targetDate}
+            className="pulsepage__timer"
+            fractionClassName="pulsepage__timer-ms"
+            finishedDisplay={<div className="pulsepage__timer pulsepage__timer--dot">.</div>}
+          />
         </div>
         <div className="pulsepage__block pulsepage__block--top-right">
           <div className="pulsepage__header-tag">
